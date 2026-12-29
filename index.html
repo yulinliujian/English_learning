@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>听词 · 真实语境学英语</title>
+<style>
+:root{--bg:#f6f5f1;--card:#fff;--ink:#202124;--mute:#6b6f76;--line:#dedcd5;--acc:#1f6f5c}
+@media (prefers-color-scheme:dark){:root{--bg:#141515;--card:#1e2020;--ink:#ececea;--mute:#9a9e9c;--line:#333736;--acc:#57b89f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:720px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:22px;margin:0 0 12px}h2{font-size:17px;margin:28px 0 8px}
+form,.row{display:flex;flex-wrap:wrap;gap:8px}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+input{flex:1;min-width:180px}
+button{cursor:pointer}button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--acc);border-color:var(--acc);color:var(--card)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:12px}
+#status{color:var(--mute);min-height:1.6em;margin:8px 0}
+#en{font-size:21px;margin:0}#zh{color:var(--mute);margin:6px 0 0}
+mark{background:#ffe27a;color:#202124;border-radius:3px;padding:0 2px}
+ul{list-style:none;padding:0;margin:0}
+li{display:flex;gap:8px;align-items:flex-start;border-bottom:1px solid var(--line);padding:8px 0}
+li div{flex:1;min-width:0;overflow-wrap:anywhere}
+a{color:var(--acc)}footer{margin-top:32px;font-size:13px;color:var(--mute)}
+#scenes{margin:8px 0}#pic{display:flex;gap:12px;align-items:center}#pic img{width:120px;height:120px;object-fit:cover;border-radius:8px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>听词：在真实对话里学单词</h1>
+<p><a href="reading.html">去阅读页 →</a> <a id="toread" hidden></a></p>
+<form id="search">
+  <input id="q" placeholder="输入单词或短语，如 figure out" autocomplete="off" required>
+  <select id="accent" aria-label="口音"><option value="us">美音</option><option value="uk">英音</option><option value="">不限</option></select>
+  <button class="primary">搜索</button>
+</form>
+<div id="status" role="status">先听，听完再点“揭晓字幕”。</div>
+<div class="row" style="margin-bottom:8px">
+  <select id="level" aria-label="单词等级"><option value="0">初级</option><option value="1">中级</option><option value="2">高级</option><option value="3">个人</option></select>
+  <button id="random" type="button">随机猜词</button>
+</div>
+<form id="guess" class="card" hidden>
+  <input id="answer" placeholder="听到了什么词？" autocomplete="off" aria-label="我的答案">
+  <button class="primary">提交</button><button id="giveup" type="button">看答案</button>
+  <div id="result" role="status" style="width:100%"></div>
+</form>
+<div id="scenes" class="row" hidden></div>
+<div id="pic" class="card" hidden><img id="img" alt=""><a id="src" target="_blank" rel="noopener">参考图：维基百科</a></div>
+<div id="player"><div id="yg"></div></div>
+
+<div id="panel" hidden>
+  <div class="row">
+    <button id="prev">上一个</button><button id="next">下一个</button>
+    <button id="toggle">暂停</button><button id="replay">重复本句</button>
+    <button id="b10">后退10秒</button><button id="b30">从30秒前听</button>
+    <button id="speed">慢速 0.75x</button>
+  </div>
+  <div class="card">
+    <div class="row">
+      <button id="reveal" class="primary">揭晓字幕</button>
+      <button id="favClip">收藏片段</button><button id="favWord">收藏单词</button>
+      <a id="full" target="_blank" rel="noopener">看完整视频</a>
+    </div>
+    <div id="caption" hidden><p id="en"></p><p id="zh"></p></div>
+    <button id="fallback" hidden>收不到字幕？改用播放器自带字幕</button>
+  </div>
+</div>
+
+<h2>收藏的单词</h2><ul id="words"></ul>
+<h2>收藏的片段</h2><ul id="clips"></ul>
+
+<footer>
+词频数据：<a href="https://github.com/rspeer/wordfreq" target="_blank" rel="noopener">wordfreq</a>（CC BY-SA 4.0）。
+视频与字幕由 <a href="https://youglish.com" target="_blank" rel="noopener">YouGlish</a> 提供，经 YouTube 播放器播放。
+使用本页即受 <a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">YouTube 服务条款</a> 和
+<a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google 隐私政策</a> 约束，播放器可能在设备上存储 Cookie。收藏只保存在本浏览器。
+</footer>
+</main>
+<script src="words.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let base = '', widget, ready = false, pending = null, query = '', video = '', raw = '', track = 0, total = 0,
+    slow = false, playing = false, native = false, translator = null, waitTimer;
+
+function load(key){ try { return JSON.parse(localStorage.getItem(key)) || []; } catch { return []; } }
+function save(key, v){ try { localStorage.setItem(key, JSON.stringify(v)); } catch { $('status').textContent = '浏览器不允许保存收藏。'; } }
+
+function build(){
+  $('player').innerHTML = '<div id="yg"></div>';
+  widget = new YG.Widget('yg', {
+    components: native ? 72 : 64,  // 64=控制按钮，8=自带字幕
+    events: {
+      onFetchDone: e => {
+        total = e.totalResult;
+        $('panel').hidden = !total;
+        $('status').textContent = total ? `找到 ${total} 个片段` : '没找到，换个说法试试。';
+      },
+      onVideoChange: e => { video = e.video; track = e.trackNumber; reset(); },
+      onCaptionChange: e => { raw = e.caption; clearTimeout(waitTimer); $('fallback').hidden = true; if (!$('caption').hidden) show(); },
+      onPlayerStateChange: e => { playing = e.state === 1; $('toggle').textContent = playing ? '暂停' : '播放'; },
+      onError: () => { $('status').textContent = '播放器出错，请点“下一个”或刷新页面。'; }
+    }
+  });
+}
+window.onYouglishAPIReady = () => { ready = true; build(); if (pending) run(pending); };
+
+function reset(){
+  raw = ''; $('caption').hidden = true; $('reveal').textContent = '揭晓字幕';
+  $('full').href = 'https://www.youtube.com/watch?v=' + encodeURIComponent(video);
+  $('status').textContent = `第 ${track} 个，共 ${total} 个`;
+  clearTimeout(waitTimer);
+  if (!native && solved) waitTimer = setTimeout(() => { if (!raw) $('fallback').hidden = false; }, 8000);
+}
+
+// 实物场景：这些说法更常出现在说话人拿着或指着东西的时候（只对实物名词有用）
+function readLink(word){
+  const a = $('toread'); a.hidden = !word;
+  a.href = 'reading.html?w=' + encodeURIComponent(word); a.textContent = `｜阅读 “${word}”`;
+}
+function scenes(word){
+  const box = $('scenes'); box.textContent = '';
+  box.hidden = !/^[a-z-]+$/i.test(word);
+  if (box.hidden) return;
+  box.append('想看到实物？试试：');
+  const a = /^[aeiou]/i.test(word) ? 'an' : 'a';
+  for (const q of [word, `this ${word}`, `here is ${a} ${word}`, `look at this ${word}`]) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = q;
+    b.onclick = () => { startTranslator(); run({ q, accent: $('accent').value }); };
+    box.append(b);
+  }
+}
+
+let picFor = '';
+async function picture(word){
+  picFor = word; $('pic').hidden = true;
+  try {
+    const r = await fetch('https://en.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(word.toLowerCase()));
+    const d = await r.json();
+    if (picFor !== word || d.type !== 'standard' || !d.thumbnail) return;
+    $('img').src = d.thumbnail.source; $('img').alt = d.title;
+    $('src').href = d.content_urls.desktop.page; $('pic').hidden = false;
+  } catch {}
+}
+
+function newWord(word){
+  endGuess(); readLink(word); base = word; scenes(word); picture(word);
+  run({ q: word, accent: $('accent').value });
+}
+
+const LEVELS = [0, 1, 2].map(i => WORDS.slice(i * 1000, (i + 1) * 1000)).concat([MY_WORDS]);
+let secret = '', solved = true;
+const last = {};
+
+function randomWord(){
+  const n = $('level').value, all = LEVELS[n];
+  if (!all.length) { $('status').textContent = '个人词表是空的，请在 words.js 里添加单词。'; return; }
+  const list = all.length > 1 ? all.filter(w => w !== last[n]) : all;
+  secret = last[n] = list[Math.floor(Math.random() * list.length)];
+  solved = false; base = ''; picFor = '';
+  if (native) { native = false; if (ready) build(); }
+  for (const id of ['pic', 'scenes', 'fallback', 'panel']) $(id).hidden = true;
+  $('q').value = ''; $('answer').value = ''; $('result').textContent = '';
+  $('guess').hidden = false; $('giveup').disabled = false;
+  lock(true); readLink(''); startTranslator();
+  run({ q: secret, accent: $('accent').value });
+}
+
+// 猜出之前，锁住会泄露答案的功能
+function lock(on){
+  for (const id of ['favWord', 'favClip']) $(id).disabled = on;
+  $('full').hidden = on;
+}
+
+function solve(message){
+  solved = true; base = secret; lock(false); $('giveup').disabled = true;
+  $('result').textContent = `${message}答案是 ${secret}`;
+  picture(secret); scenes(secret); readLink(secret);
+  if (!$('caption').hidden) show();
+}
+
+function endGuess(){ solved = true; $('guess').hidden = true; lock(false); }
+
+function run(s){
+  if (!ready) { pending = s; $('status').textContent = '正在加载播放器…如果一直没反应，请检查网络。'; return; }
+  pending = null; query = s.q; raw = ''; $('caption').hidden = true;
+  $('status').textContent = '搜索中…';
+  s.accent ? widget.fetch(s.q, 'english', s.accent) : widget.fetch(s.q, 'english');
+}
+
+const plain = () => raw.replaceAll('[[[', '').replaceAll(']]]', '');
+
+async function show(){
+  const en = $('en'), zh = $('zh'), current = raw;
+  en.textContent = ''; zh.textContent = '';
+  if (!raw) { en.textContent = native ? '请看播放器下方的字幕。' : '还没收到字幕，请先播放。'; return; }
+  if (!solved) {  // 猜词时：目标词挖空，也不给中文翻译
+    // 同时挖掉常见变形：making、stopped、studies 等
+    const stem = secret.replace(/[ey]$/, ''), end = secret.slice(-1);
+    const blank = new RegExp(`\\b(${secret}|${stem}|${secret}${end})(s|es|d|ed|ing|ies|ied|er|est)?\\b`, 'gi');
+    en.textContent = raw.replace(/\[\[\[.*?\]\]\]/g, '_____').replace(blank, '_____');
+    return;
+  }
+  raw.split(/\[\[\[|\]\]\]/).forEach((part, i) => {
+    const node = document.createElement(i % 2 ? 'mark' : 'span');
+    node.textContent = part; en.append(node);
+  });
+  if (!translator) { zh.textContent = translatorNote(); return; }
+  try { const t = await (await translator).translate(plain()); if (current === raw) zh.textContent = t; }
+  catch { zh.textContent = translatorNote(); }
+}
+function translatorNote(){ return '当前浏览器不支持内置翻译。可用电脑版 Chrome，或用浏览器的翻译功能。'; }
+
+// Chrome 内置翻译（免费、无需密钥）必须在用户点击时启动
+function startTranslator(){
+  if (translator || !('Translator' in window)) return;
+  translator = Translator.create({ sourceLanguage: 'en', targetLanguage: 'zh' });
+  translator.catch(() => { translator = null; });
+}
+
+function renderFavs(){
+  for (const [key, id] of [['words','words'], ['clips','clips']]) {
+    const list = load(key), ul = $(id); ul.textContent = '';
+    if (!list.length) { ul.innerHTML = '<li><div>暂无</div></li>'; continue; }
+    list.forEach((item, i) => {
+      const li = document.createElement('li'), box = document.createElement('div');
+      if (key === 'words') {
+        const b = document.createElement('button'); b.textContent = item;
+        b.onclick = () => { $('q').value = item; newWord(item); };
+        box.append(b);
+      } else {
+        const a = document.createElement('a'); a.textContent = item.word;
+        a.href = 'https://www.youtube.com/watch?v=' + encodeURIComponent(item.video);
+        a.target = '_blank'; a.rel = 'noopener';
+        const p = document.createElement('div'); p.textContent = item.text;
+        box.append(a, p);
+      }
+      const del = document.createElement('button'); del.textContent = '删除';
+      del.onclick = () => { list.splice(i, 1); save(key, list); renderFavs(); };
+      li.append(box, del); ul.append(li);
+    });
+  }
+}
+
+$('search').onsubmit = e => { e.preventDefault(); const q = $('q').value.trim(); if (q) { startTranslator(); newWord(q); } };
+$('reveal').onclick = () => {
+  const hidden = $('caption').hidden;
+  $('caption').hidden = !hidden; $('reveal').textContent = hidden ? '隐藏字幕' : '揭晓字幕';
+  if (hidden) { startTranslator(); show(); }
+};
+$('prev').onclick = () => widget.previous();
+$('next').onclick = () => widget.next();
+$('toggle').onclick = () => playing ? widget.pause() : widget.play();
+$('replay').onclick = () => widget.replay();
+$('b10').onclick = () => widget.move(-10);
+$('b30').onclick = () => widget.move(-30);
+$('speed').onclick = () => { slow = !slow; widget.setSpeed(slow ? 0.75 : 1); $('speed').textContent = slow ? '恢复常速' : '慢速 0.75x'; };
+$('fallback').onclick = () => { native = true; $('fallback').hidden = true; build(); run({ q: query, accent: $('accent').value }); };
+$('random').onclick = randomWord;
+$('giveup').onclick = () => solve('');
+$('guess').onsubmit = e => {
+  e.preventDefault();
+  const a = $('answer').value.trim().toLowerCase();
+  if (solved || !a) return;
+  a === secret ? solve('答对了！') : $('result').textContent = '不对，再听一次。';
+};
+$('favWord').onclick = () => {
+  const list = load('words'); if (base && !list.includes(base)) { list.unshift(base); save('words', list); }
+  renderFavs();
+};
+$('favClip').onclick = () => {
+  if (!video) return;
+  const list = load('clips');
+  if (!list.some(c => c.video === video && c.word === query)) { list.unshift({ word: query, video, text: plain() }); save('clips', list); }
+  renderFavs();
+};
+renderFavs();
+const fromReading = new URLSearchParams(location.search).get('w');
+if (fromReading) { $('q').value = fromReading; newWord(fromReading); }
+</script>
+<script async src="https://youglish.com/public/emb/widget.js" charset="utf-8"></script>
+</body>
+</html>

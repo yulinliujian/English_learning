@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>读词 · 用短文记单词</title>
+<style>
+:root{--bg:#f6f5f1;--card:#fff;--ink:#202124;--mute:#6b6f76;--line:#dedcd5;--acc:#1f6f5c}
+@media (prefers-color-scheme:dark){:root{--bg:#141515;--card:#1e2020;--ink:#ececea;--mute:#9a9e9c;--line:#333736;--acc:#57b89f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:720px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:22px;margin:0 0 12px}h2{font-size:28px;margin:0}h3{font-size:15px;color:var(--mute);margin:14px 0 4px}
+form,.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+input[type=text]{flex:1;min-width:180px}button{cursor:pointer}
+.primary{background:var(--acc);border-color:var(--acc);color:var(--card)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:14px}
+p{margin:6px 0}.story p{font-size:19px}.zh,.mute{color:var(--mute);font-size:15px}
+img{display:block;max-width:100%;max-height:320px;border-radius:10px;margin:0 auto 6px}
+mark{background:#ffe27a;color:#202124;border-radius:3px;padding:0 2px}
+a{color:var(--acc)}footer{margin-top:32px;font-size:13px;color:var(--mute)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>读词：用短文记单词</h1>
+<p><a href="index.html">← 去视频页</a></p>
+<form id="search">
+  <input type="text" id="q" placeholder="输入单词，如 apple" autocomplete="off" required>
+  <button class="primary">阅读</button>
+</form>
+<div class="row" style="margin-top:8px">
+  <select id="level" aria-label="单词等级"><option value="0">初级</option><option value="1">中级</option><option value="2">高级</option><option value="3">个人</option></select>
+  <button id="random">随机选词</button>
+</div>
+<div class="card">
+  <p>把 TXT 或 EPUB 小说放进网页旁边的 <b>books</b> 文件夹。</p>
+  <div class="row"><button id="folder" type="button">读取 books 文件夹</button><span id="folderMsg" class="mute" role="status"></span></div>
+  <label>或单独选择文件<br><input type="file" id="books" accept=".txt,.epub" multiple></label>
+  <p class="mute">书只保存在本浏览器，不会上传。请使用合法取得的版本，公版书可在 <a href="https://www.gutenberg.org/ebooks/2600" target="_blank" rel="noopener">Project Gutenberg</a> 下载。</p>
+  <div id="shelf" class="row"></div>
+</div>
+<div id="page" hidden>
+  <div class="card">
+    <div class="row"><h2 id="word"></h2><span id="phon" class="mute"></span><button id="say">读单词</button><a id="video">看视频</a></div>
+  </div>
+  <div class="card" id="pic" hidden><img id="img" alt=""><a id="src" class="mute" target="_blank" rel="noopener">配图：维基百科</a></div>
+  <div class="card story" id="story" hidden>
+    <h3>Meaning</h3><p id="meaning"></p>
+    <h3>A story</h3><p id="tale"></p>
+    <h3>Did you know?</h3><p id="fact"></p>
+    <div class="row"><button id="read">朗读短文</button><button id="stop">停止</button><button id="translate">显示中文</button></div>
+    <p class="zh" id="zh"></p>
+  </div>
+  <div class="card" id="wiki" hidden><h3>From Simple English Wikipedia</h3><p id="extract"></p><a id="wsrc" class="mute" target="_blank" rel="noopener">原文（CC BY-SA）</a></div>
+  <div class="card story"><h3>From novels</h3><div id="novels"></div></div>
+  <div class="card"><h3>Dictionary notes</h3><div id="dict"></div></div>
+</div>
+<footer>短文由 AI（Claude）撰写，可能有误。词典来自 <a href="https://dictionaryapi.dev" target="_blank" rel="noopener">Free Dictionary API</a>，配图和百科来自维基百科。3000 词的词频数据来自 <a href="https://github.com/rspeer/wordfreq" target="_blank" rel="noopener">wordfreq</a>（CC BY-SA 4.0）。</footer>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="words.js"></script>
+<script>
+// 单词: [释义, 生活故事, 知识介绍]
+const STORIES = {
+apple:["a round fruit with red, green or yellow skin","Mia put an apple in her bag before work. At noon she was busy and hungry. She washed the apple, sat by the window and ate it slowly. Those five quiet minutes were the best part of her day.","An apple floats in water because about a quarter of its volume is air. Apple trees belong to the rose family."],
+water:["the clear liquid that falls as rain and that we drink","Tom went running on a hot afternoon and forgot his bottle. After two kilometers his mouth was dry. A neighbor saw him and gave him a glass of cold water. Tom said it tasted better than anything.","Water covers about 71 percent of the Earth. Most of it is salt water in the oceans."],
+coffee:["a hot, dark drink made from roasted beans","Every morning Ben makes coffee for his wife. Today he was still sleepy and used salt instead of sugar. She took one sip and laughed. Ben quickly made a new cup.","Coffee beans are really the seeds of a fruit. The fruit is small and often red, and people call it a coffee cherry."],
+bread:["a common food made from flour and water, then baked","Sara wanted to bake bread on Sunday. She waited for the dough to rise, but it stayed flat. Then she saw the yeast still on the table. Her second loaf was warm, soft and perfect.","Yeast makes a gas called carbon dioxide. The gas forms bubbles, and the bubbles make bread light."],
+rice:["small white or brown grains that are cooked and eaten","Ken moved to a new city and missed home. One night he cooked rice the way his mother did. The smell filled his small room. He called her while he ate.","Rice is a main food for more than half of the people in the world. Much of it grows in flooded fields."],
+egg:["an oval object with a shell, laid by a bird","Lily wanted to surprise her father with breakfast. The first egg fell on the floor. The second one went into the pan with some shell. Her father ate it all and smiled.","The color of an egg shell depends mostly on the breed of the hen. It does not tell you how healthy the egg is."],
+milk:["a white liquid that mothers produce to feed their babies","Jack opened the fridge for milk, but the bottle was empty. His flatmate had left it there again. Jack wrote a note: empty bottles cannot feed anyone. That evening he found two new bottles.","All mammals produce milk for their young. Milk contains water, fat, sugar, protein and calcium."],
+tea:["a drink made by putting dried leaves in hot water","Grandpa Lin never hurries his tea. His grandson wanted advice about a new job. Grandpa poured two cups and said nothing for a minute. By the second cup, the young man knew what to do.","Green tea and black tea come from the same plant. The difference is in how the leaves are processed."],
+fish:["an animal that lives in water and swims","Nina took her son to the river to catch a fish. They waited for three hours and caught only an old boot. Her son said it was the best day ever. They agreed to go again.","Most fish breathe with gills, which take oxygen from water. Sharks are fish, but whales are not."],
+dog:["a friendly animal that people often keep at home","Max is an old dog who sleeps all day. One night he started barking at the kitchen door. His owner found that a pot was still on the stove. Max got an extra piece of chicken.","A dog has a far better sense of smell than a person. Some dogs are trained to find people who are lost."],
+cat:["a small furry animal that people often keep at home","Amy was working from home when her cat walked across the keyboard. A message full of strange letters went to her boss. He replied with a photo of his own cat. The meeting that day was very friendly.","Cats sleep a lot, often more than twelve hours a day. They use their whiskers to judge narrow spaces."],
+bird:["an animal with wings and feathers that lays eggs","A small bird built a nest outside Leo's window. He stopped opening that window so it would feel safe. Three weeks later he heard tiny voices. Leo felt like a proud neighbor.","All birds have feathers, but not all birds can fly. Penguins and ostriches are two examples."],
+horse:["a large animal with long legs that people can ride","Eva was afraid the first time she sat on a horse. The horse stopped to eat grass and would not move. Eva laughed, and her fear went away. After that, they walked together slowly.","Horses can sleep standing up. To get deep sleep, however, they need to lie down."],
+tree:["a tall plant with a trunk, branches and leaves","When Sam was born, his parents planted a tree. Thirty years later he sat under it with his own daughter. She asked who was older. Sam said they had grown up together.","Trees take in carbon dioxide and release oxygen. Many trees add one ring to their trunk each year."],
+flower:["the colorful part of a plant that makes seeds","Omar bought one flower for his wife on an ordinary Tuesday. She asked what the special day was. He said there was none. She kept the flower until it was completely dry.","Many flowers use color and smell to attract bees. The bees carry pollen from one flower to another."],
+rain:["water that falls from clouds in drops","Zoe's picnic was ruined by sudden rain. Everyone ran under a small roof and shared the food standing up. They talked for hours. Now her friends ask for a rainy picnic every year.","Rain forms when tiny drops in clouds join together and become too heavy to stay in the air."],
+snow:["soft white pieces of ice that fall from the sky","Ivan woke up and saw snow for the first time in the city. His bus did not come. Instead of being angry, he walked to work and took many photos. He arrived late but happy.","Snowflakes usually have six sides. Fresh snow holds a lot of air, so it makes the streets quieter."],
+sun:["the star that gives the Earth light and heat","After a week of clouds, the sun finally came out. Mr. Park carried his chair into the yard. His neighbor did the same. They had lived side by side for a year and talked for the first time.","Light from the sun takes a little over eight minutes to reach the Earth."],
+moon:["the object that moves around the Earth and shines at night","Lucy was far from home during a holiday. Her father sent a message telling her to look at the moon. She looked up from her balcony. It felt as if they were watching it together.","The moon does not make its own light. It reflects light from the sun."],
+star:["a huge ball of hot gas that shines in the night sky","On a camping trip, Noah's phone battery died. With nothing to read, he lay on his back and counted each star he could see. He gave up after two hundred. He slept very well.","The light from many stars takes hundreds of years to reach us. We see them as they were long ago."],
+river:["a large natural stream of water flowing across land","Ana walks along the river when she has a problem. One evening she watched a branch float past a big rock. It did not fight the rock; it simply went around. She went home with a new plan.","Many great cities grew beside a river because it gave water, food and a way to travel."],
+sea:["the large area of salt water around the land","Hugo took his mother to see the sea for her seventieth birthday. She stood still for a long time. Then she took off her shoes and ran to the water like a child.","Sea water is salty mainly because rain washes minerals from rocks, and rivers carry them to the ocean."],
+mountain:["a very high area of land with steep sides","Paul decided to climb a mountain near his town. Halfway up, he wanted to turn back. An older woman passed him and said, small steps. He reached the top an hour later.","Mount Everest is the highest mountain above sea level, at almost 8,850 meters."],
+city:["a large and important town where many people live","Mei felt lost in the big city. Then the woman at the noodle shop remembered her order. The next week, the guard learned her name. Slowly the city began to feel like home.","More than half of the people in the world now live in a city or town."],
+school:["a place where people go to learn","At forty-five, Rosa went back to school in the evenings. She was the oldest student and sat at the back. By the second month, others were asking her for help. She moved to the front.","The English word school comes from an old Greek word that once meant free time."],
+book:["a set of printed pages held together inside a cover","Dan found an old book on a train seat. Inside was a note: finish it and pass it on. He read it in a week. Then he left it at a bus stop with a new note.","Before printing machines, a book in Europe was usually copied by hand, which could take months."],
+phone:["a device used to talk to people who are far away","Kate left her phone at home by mistake. At first she felt nervous all the time. At lunch she noticed a garden near her office. She had walked past it for two years.","Alexander Graham Bell received a famous patent for the telephone in 1876."],
+computer:["an electronic machine that stores and processes information","Old Mr. Wu was sure he could never use a computer. His granddaughter showed him how to make a video call. Now he calls her every evening. Sometimes she has to ask him to stop.","Early electronic computers were as big as a room. A modern phone is far more powerful than they were."],
+car:["a road vehicle with four wheels and an engine","Joe's car would not start on the day of his interview. A stranger offered him a ride. At the office, the same stranger sat down behind the desk. Joe got the job.","Karl Benz built one of the first practical cars with a gasoline engine in the 1880s."],
+train:["a line of connected vehicles that travel on rails","Ella missed her train by ten seconds. While waiting for the next one, she bought a hot drink and called an old friend. They had not spoken in a year. She was glad she was late.","A train uses less energy per passenger than a car when many people ride it."],
+plane:["a vehicle with wings that flies through the air","It was Raj's first time on a plane. He held the seat tightly while it took off. A little girl beside him offered him her window. When he saw the clouds, he forgot to be afraid.","The Wright brothers made their first powered airplane flight in 1903. It lasted only twelve seconds."],
+road:["a hard surface for cars and other vehicles to travel on","The main road was closed, so Tina took a narrow one through the hills. It added thirty minutes. She passed farms, a lake and a tiny cake shop. Now she takes it every Friday.","The Romans built a huge network of roads. Parts of some of them can still be seen today."],
+house:["a building where people live","Marco's new house was empty and quiet. He had one chair and one lamp. Then friends arrived with food, plates and loud voices. After that night it stopped being just a building.","People build each house to suit the weather. In very wet places, some houses stand on posts."],
+door:["a flat piece that you open to enter a room or building","The door of the old shop always stuck. Customers had to push hard. When the owner finally fixed it, a regular said he missed it. The push had been part of his morning.","Automatic sliding doors use sensors that notice when a person is coming."],
+window:["an opening in a wall with glass to let in light","From her window, Hana saw an old man feeding birds every day at eight. One morning he did not come. She went downstairs and knocked on his door. He had a cold and was happy to have soup.","Glass for windows is made mainly from sand that is heated until it melts."],
+kitchen:["a room where food is prepared and cooked","At every party in Carla's home, people end up in the kitchen. There are only two chairs. Guests stand by the sink and the fridge, talking until late. The living room stays empty.","It is wise to use separate boards for raw meat and for vegetables in a kitchen."],
+bed:["a piece of furniture that you sleep on","After moving all day, Luis was too tired to build his bed. He slept on the floor next to the boxes. The next night, the finished bed felt like a hotel.","People spend about a third of their lives sleeping, much of it in bed."],
+chair:["a seat for one person, with a back and legs","There is a green chair that nobody in the family will throw away. It is ugly and one leg is short. But Grandma read every bedtime story in it. So it stays.","A good office chair supports the lower back and lets both feet rest flat on the floor."],
+table:["a piece of furniture with a flat top and legs","The Chen family bought a bigger table this year. At first it looked silly with only three people. Then they started inviting neighbors on Sundays. Now it is often too small.","The word table also means information arranged in rows and columns."],
+money:["coins and notes that are used to buy things","As a boy, Eric saved money in a jar for a bicycle. It took him a whole year. He still remembers the first ride better than anything he has bought since.","Before coins, people traded goods directly or used things such as shells and metal as money."],
+music:["sounds arranged in a pattern that people enjoy","Nora's father rarely talks about his youth. One day she played music from that time. He closed his eyes, then began to tell stories for two hours.","Music can help people remember things. That is why many children learn the alphabet with a song."],
+food:["things that people and animals eat","Yuki could not speak the language of her new coworkers. She brought food from home and put it on the table. They tasted it and brought their own the next day. Friendship started before words.","Food gives the body energy, which is measured in calories or in joules."],
+fruit:["the sweet part of a plant that contains seeds","Peter's doctor told him to eat more fruit. He hated the idea until he visited a morning market. The seller let him taste a ripe mango. He went home with a full bag.","In science, a tomato is a fruit because it grows from a flower and holds seeds."],
+doctor:["a person trained to treat people who are ill","Mrs. Ali was nervous about seeing a doctor. The young woman first asked about her garden. They talked about roses for a minute. Then Mrs. Ali was calm enough to explain her pain.","The word doctor comes from a Latin word for teacher."],
+family:["a group of people related to each other","Jin's family lives in three countries. They cannot eat together, so on Sundays they cook the same dish. They join a video call and compare the results. Uncle Bo's is always the worst.","Families come in many forms. Some are large, with several generations in one home."],
+friend:["a person you know well and like","Ray was ill and told no one. His friend noticed that he had not replied to any jokes. She arrived with medicine and soup. She did not ask questions; she just washed the dishes.","Research suggests that good friendships are linked to better health and a longer life."],
+sleep:["to rest with your eyes closed and your mind not active","Before an exam, Lena planned to study all night. Her brother took away her books at midnight. She was angry, but she went to sleep. In the morning the answers came easily.","During sleep, the brain organizes and strengthens what we learned during the day."],
+cook:["to prepare food by heating it","When his wife was away, Adam had to cook for the children. He burned the first dish and ordered nothing. They made sandwiches together on the floor. The children called it the best dinner.","When we cook food, heat can kill many harmful germs and make some foods easier to digest."],
+walk:["to move forward on foot at a normal speed","After dinner, Mr. and Mrs. Sato walk around the block. They have done it for twenty years. Some nights they talk the whole way. Other nights they say nothing, and that is fine too.","A regular walk is good for the heart, and it needs no special equipment."],
+garden:["an area of ground where flowers or vegetables are grown","Ruth started a garden on her tiny balcony. Her first tomatoes were as small as buttons. She served three of them to her guests on a large white plate. Everyone clapped.","Even a small garden can provide food and shelter for bees and butterflies."]
+};
+const $ = id => document.getElementById(id);
+let word = '', translator = null;
+const last = {};
+const forms = w => new RegExp(`\\b(${w}(?:s|es|ed|ing)?)\\b`, 'gi');
+
+function mark(el, text){
+  el.textContent = '';
+  text.split(forms(word)).forEach((part, i) => {
+    const n = document.createElement(i % 2 ? 'mark' : 'span'); n.textContent = part; el.append(n);
+  });
+}
+function speak(text){
+  if (!('speechSynthesis' in window)) return alert('当前浏览器不支持朗读。');
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = 0.9; speechSynthesis.speak(u);
+}
+async function json(url){ const r = await fetch(url); if (!r.ok) throw new Error(r.status); return r.json(); }
+function add(parent, tag, text){ const n = document.createElement(tag); n.textContent = text; parent.append(n); return n; }
+
+function open_(w){
+  word = w.trim().toLowerCase(); if (!word) return;
+  const s = Object.hasOwn(STORIES, word) ? STORIES[word] : null;
+  $('page').hidden = false; $('q').value = word; $('word').textContent = word;
+  $('phon').textContent = ''; $('zh').textContent = '';
+  $('video').href = 'index.html?w=' + encodeURIComponent(word);
+  $('story').hidden = !s; $('pic').hidden = true; $('wiki').hidden = true;
+  if (s) { mark($('meaning'), s[0]); mark($('tale'), s[1]); mark($('fact'), s[2]); }
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  picture(word, !s); dictionary(word); novels();
+}
+
+async function picture(w, needText){
+  const path = '.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(w);
+  try {
+    const d = await json('https://en' + path);
+    if (w === word && d.type === 'standard' && d.thumbnail) {
+      $('img').src = d.thumbnail.source; $('img').alt = d.title;
+      $('src').href = d.content_urls.desktop.page; $('pic').hidden = false;
+    }
+  } catch {}
+  if (!needText) return;
+  try {
+    const d = await json('https://simple' + path);
+    if (w === word && d.type === 'standard' && d.extract) {
+      mark($('extract'), d.extract); $('wsrc').href = d.content_urls.desktop.page; $('wiki').hidden = false;
+    }
+  } catch {}
+}
+
+async function dictionary(w){
+  const box = $('dict'); box.textContent = '加载中…';
+  try {
+    const data = await json('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w));
+    if (w !== word) return;
+    box.textContent = '';
+    $('phon').textContent = data[0].phonetic || data[0].phonetics?.find(p => p.text)?.text || '';
+    for (const m of data[0].meanings.slice(0, 3)) {
+      add(box, 'h3', m.partOfSpeech);
+      for (const d of m.definitions.slice(0, 2)) {
+        add(box, 'p', '• ' + d.definition);
+        if (d.example) mark(add(box, 'p', ''), 'e.g. ' + d.example);
+      }
+    }
+  } catch {
+    if (w === word) box.textContent = '没有取到词典释义（可能是网络问题，或词典没收这个词）。';
+  }
+}
+
+$('search').onsubmit = e => { e.preventDefault(); open_($('q').value); };
+$('random').onclick = () => {
+  const n = +$('level').value;
+  const list = n === 3 ? MY_WORDS : WORDS.slice(n * 1000, (n + 1) * 1000);
+  if (!list.length) return alert('个人词表是空的，请在 words.js 里添加单词。');
+  const pool = list.length > 1 ? list.filter(w => w !== last[n]) : list;
+  open_(last[n] = pool[Math.floor(Math.random() * pool.length)]);
+};
+$('say').onclick = () => speak(word);
+$('read').onclick = () => speak($('tale').textContent + ' ' + $('fact').textContent);
+$('stop').onclick = () => window.speechSynthesis?.cancel();
+$('translate').onclick = async () => {
+  const w = word, zh = $('zh');
+  if (!('Translator' in window)) { zh.textContent = '当前浏览器不支持内置翻译，请用电脑版 Chrome。'; return; }
+  zh.textContent = '翻译中…';
+  try {
+    translator ||= Translator.create({ sourceLanguage: 'en', targetLanguage: 'zh' });
+    const t = await translator;
+    const out = await Promise.all(['meaning','tale','fact'].map(id => t.translate($(id).textContent)));
+    if (w === word) zh.textContent = out.join('\n'), zh.style.whiteSpace = 'pre-line';
+  } catch { translator = null; zh.textContent = '翻译失败，请稍后再试。'; }
+};
+// ---- 小说片段：全部在本地浏览器里处理 ----
+let shelf = [];
+const count = t => t.split(/\s+/).filter(Boolean).length;
+
+function db(mode, action){
+  return new Promise((ok, no) => {
+    const open = indexedDB.open('reader', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('books', { keyPath: 'name' });
+    open.onerror = () => no(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction('books', mode), r = action(tx.objectStore('books'));
+      tx.oncomplete = () => ok(r.result); tx.onerror = () => no(tx.error);
+    };
+  });
+}
+async function epubText(file){
+  if (!window.JSZip) throw new Error('EPUB 组件没有加载');
+  const zip = await JSZip.loadAsync(file);
+  const xml = async path => new DOMParser().parseFromString(await zip.file(path).async('string'), 'application/xml');
+  const opf = (await xml('META-INF/container.xml')).querySelector('rootfile').getAttribute('full-path');
+  const doc = await xml(opf), items = {};
+  for (const i of doc.getElementsByTagNameNS('*', 'item')) items[i.getAttribute('id')] = i.getAttribute('href');
+  let out = '';
+  for (const ref of doc.getElementsByTagNameNS('*', 'itemref')) {
+    const path = decodeURIComponent(new URL(items[ref.getAttribute('idref')], 'http://x/' + opf).pathname.slice(1));
+    const page = new DOMParser().parseFromString(await zip.file(path).async('string'), 'text/html');
+    for (const n of page.body.querySelectorAll('h1,h2,h3,p')) out += n.textContent.replace(/\s+/g, ' ').trim() + '\n\n';
+  }
+  return out;
+}
+// 按章节整理成句子
+function parse(text){
+  const from = text.search(/\*\*\* ?START OF/), to = text.search(/\*\*\* ?END OF/);
+  if (to > 0) text = text.slice(0, to);
+  if (from >= 0) text = text.slice(text.indexOf('\n', from) + 1);
+  let chapter = ''; const list = [];
+  const blocks = /\n\s*\n/.test(text.replace(/\r/g, '')) ? text.replace(/\r/g, '').split(/\n\s*\n/) : text.split('\n');
+  for (const block of blocks) {
+    const t = block.replace(/\s+/g, ' ').trim();
+    if (!t) continue;
+    if (t.length < 80 && /^(chapter|book|part|epilogue)\b/i.test(t)) { chapter = t; continue; }
+    for (const sentence of t.match(/.+?(?:(?<!\b(?:Mr|Mrs|Ms|Dr|St))[.!?]+["'’”]*(?=\s|$)|$)/g) || [])
+      list.push({ text: sentence.trim(), chapter });
+  }
+  return list;
+}
+// 以命中句为中心，前后扩展到约 100 词
+function excerpt(list, i){
+  let a = i, b = i, n = count(list[i].text);
+  const same = j => list[j] && list[j].chapter === list[i].chapter;
+  while (n < 100 && (same(a - 1) || same(b + 1))) {
+    if (same(a - 1)) n += count(list[--a].text);
+    if (n < 100 && same(b + 1)) n += count(list[++b].text);
+  }
+  return { a, b, text: list.slice(a, b + 1).map(x => x.text).join(' ') };
+}
+function novels(){
+  const box = $('novels'); box.textContent = '';
+  if (!shelf.length) return add(box, 'p', '还没有导入小说。');
+  for (const book of shelf) {
+    add(box, 'h3', book.name);
+    const hits = [], re = forms(word);
+    book.list.forEach((x, i) => { re.lastIndex = 0; if (re.test(x.text)) hits.push(i); });
+    if (!hits.length) { add(box, 'p', '书里没有找到这个词。'); continue; }
+    // 合并相近的命中：只保留互不重叠的段落
+    const parts = []; let end = -1;
+    for (const i of hits) {
+      if (i <= end) continue;
+      const part = excerpt(book.list, i);
+      if (part.a <= end) {  // 前文与上一段重叠时，从上一段之后开始
+        part.a = end + 1; part.text = book.list.slice(part.a, part.b + 1).map(x => x.text).join(' ');
+      }
+      parts.push({ ...part, chapter: book.list[i].chapter }); end = part.b;
+    }
+    const info = add(box, 'p', ''), body = add(box, 'p', ''), row = add(box, 'div', ''), zh = document.createElement('p');
+    row.className = 'row'; zh.className = 'zh'; box.append(zh);
+    let k = Math.floor(Math.random() * parts.length), text = '';
+    const show = () => {
+      text = parts[k].text; zh.textContent = '';
+      info.className = 'mute';
+      info.textContent = `${parts[k].chapter}　第 ${k + 1} / ${parts.length} 段（全书 ${hits.length} 句含此词）`;
+      mark(body, text);
+    };
+    const go = n => { k = (n + parts.length) % parts.length; window.speechSynthesis?.cancel(); show(); };
+    add(row, 'button', '上一段').onclick = () => go(k - 1);
+    add(row, 'button', '下一段').onclick = () => go(k + 1);
+    add(row, 'button', '随机一段').onclick = () => go(k + 1 + Math.floor(Math.random() * (parts.length - 1)));
+    add(row, 'button', '朗读').onclick = () => speak(text);
+    add(row, 'button', '停止').onclick = () => speechSynthesis?.cancel();
+    add(row, 'button', '显示中文').onclick = async () => {
+      const current = text;
+      if (!('Translator' in window)) { zh.textContent = '当前浏览器不支持内置翻译，请用电脑版 Chrome。'; return; }
+      try {
+        translator ||= Translator.create({ sourceLanguage: 'en', targetLanguage: 'zh' });
+        const out = await (await translator).translate(current);
+        if (current === text) zh.textContent = out;
+      } catch { translator = null; zh.textContent = '翻译失败。'; }
+    };
+    show();
+  }
+}
+function drawShelf(){
+  $('shelf').textContent = '';
+  for (const book of shelf) add($('shelf'), 'button', `移除《${book.name}》`).onclick = async () => {
+    shelf = shelf.filter(b => b !== book); drawShelf();
+    try { await db('readwrite', s => s.delete(book.name)); } catch {}
+    if (word) novels();
+  };
+}
+$('books').onchange = async e => {
+  for (const file of e.target.files) {
+    try {
+      const text = /\.epub$/i.test(file.name) ? await epubText(file) : await file.text();
+      const book = { name: file.name.replace(/\.(txt|epub)$/i, ''), list: parse(text) };
+      shelf = [...shelf.filter(b => b.name !== book.name), book];
+      try { await db('readwrite', s => s.put(book)); } catch {}
+    } catch (err) { alert(`无法读取 ${file.name}：${err.message}`); }
+  }
+  e.target.value = ''; drawShelf(); if (word) novels();
+};
+// ---- books 文件夹 ----
+const isBook = name => /\.(txt|epub)$/i.test(name);
+async function loadFolder(files){
+  const found = [], failed = [];
+  for (const file of files) {
+    try {
+      const text = /\.epub$/i.test(file.name) ? await epubText(file) : await file.text();
+      found.push({ name: file.name.replace(/\.(txt|epub)$/i, ''), list: parse(text) });
+    } catch { failed.push(file.name); }
+  }
+  if (found.length) {  // 以文件夹里的书为准
+    shelf = found;
+    try { await db('readwrite', s => { s.clear(); found.slice(1).forEach(b => s.put(b)); return s.put(found[0]); }); } catch {}
+    drawShelf(); if (word) novels();
+  }
+  $('folderMsg').textContent = found.length ? `已读取 ${found.length} 本` + (failed.length ? `，${failed.join('、')} 读取失败` : '') : '文件夹里没有可读的 TXT 或 EPUB。';
+}
+$('folder').onclick = async () => {
+  if (!window.showDirectoryPicker) { $('folderMsg').textContent = '当前浏览器不支持，请用电脑版 Chrome 或 Edge，或单独选择文件。'; return; }
+  try {
+    const dir = await showDirectoryPicker(), files = [];
+    for await (const h of dir.values()) if (h.kind === 'file' && isBook(h.name)) files.push(await h.getFile());
+    await loadFolder(files);
+  } catch (err) { if (err.name !== 'AbortError') $('folderMsg').textContent = '无法读取文件夹。'; }
+};
+// 网址打开时，按 books/list.txt 自动读取；手动导入的书保留
+async function loadList(){
+  if (!location.protocol.startsWith('http')) return false;
+  const r = await fetch('books/list.txt', { cache: 'no-cache' }); if (!r.ok) return false;
+  const names = (await r.text()).split('\n').map(n => n.trim()).filter(isBook);  // trim 同时去掉 BOM
+  const failed = []; let done = 0;
+  for (const name of names) {
+    $('folderMsg').textContent = `正在读取 ${name}…`;
+    try {
+      const f = await fetch('books/' + encodeURIComponent(name), { cache: 'no-cache' });
+      if (!f.ok) throw new Error(f.status);
+      const file = new File([await f.blob()], name);
+      const text = /\.epub$/i.test(name) ? await epubText(file) : await file.text();
+      const book = { name: name.replace(/\.(txt|epub)$/i, ''), list: parse(text) };
+      shelf = [...shelf.filter(b => b.name !== book.name), book]; done++;
+      try { await db('readwrite', s => s.put(book)); } catch {}
+    } catch { failed.push(name); }
+  }
+  drawShelf(); if (word) novels();
+  $('folderMsg').textContent = `已自动读取 ${done} 本` + (failed.length ? `，读取失败：${failed.join('、')}` : '');
+  return true;
+}
+// 经本地服务器打开且没有 list.txt 时，直接读取 books/ 目录
+async function autoLoad(){
+  if (await loadList()) return;
+  if (!['localhost', '127.0.0.1'].includes(location.hostname)) return;
+  const r = await fetch('books/', { cache: 'no-store' }); if (!r.ok) return;
+  const page = new DOMParser().parseFromString(await r.text(), 'text/html'), files = [];
+  for (const a of page.querySelectorAll('a[href]')) {
+    const href = a.getAttribute('href'), name = decodeURIComponent(href);
+    if (!isBook(name) || name.includes('/')) continue;
+    const f = await fetch('books/' + href, { cache: 'no-store' });
+    if (f.ok) files.push(new File([await f.blob()], name));
+  }
+  if (files.length) await loadFolder(files);
+}
+db('readonly', s => s.getAll()).then(all => { shelf = all; drawShelf(); if (word) novels(); }).catch(() => {}).then(autoLoad).catch(() => {});
+
+const start = new URLSearchParams(location.search).get('w');
+if (start) open_(start);
+</script>
+</body>
+</html>
